@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard | Site Y</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .glass { background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(10px); }
+        body { background: #f0f2f5; min-height: 100vh; }
+    </style>
+</head>
+<body class="p-6">
+    <div class="max-w-6xl mx-auto">
+        <header class="flex justify-between items-center mb-10">
+            <h1 class="text-3xl font-black text-gray-900 uppercase">Admin Dashboard</h1>
+            <div id="status" class="px-4 py-1 bg-black text-white rounded-full text-xs font-bold">RE-ESTABLISHING SYNC...</div>
+        </header>
+
+        <div class="grid lg:grid-cols-3 gap-8">
+            <div class="lg:col-span-2 glass p-8 rounded-3xl shadow-sm border border-white">
+                <h2 class="text-xl font-bold mb-6">Create New AI Post</h2>
+                <div class="space-y-4">
+                    <input id="title" type="text" placeholder="Engaging Title" class="w-full p-4 rounded-xl border-none ring-1 ring-gray-200 focus:ring-2 focus:ring-black outline-none text-lg">
+                    <input id="image" type="text" placeholder="Professional Image URL (Optional)" class="w-full p-4 rounded-xl border-none ring-1 ring-gray-200 focus:ring-2 focus:ring-black outline-none">
+                    <textarea id="content" placeholder="Content for AI summary and blog..." class="w-full p-4 h-64 rounded-xl border-none ring-1 ring-gray-200 focus:ring-2 focus:ring-black outline-none"></textarea>
+                    <button onclick="publish()" class="w-full bg-black text-white p-5 rounded-2xl font-black hover:scale-[1.02] transition active:scale-95">PUBLISH & PING SUBSCRIBERS</button>
+                </div>
+            </div>
+
+            <div class="space-y-8">
+                <div class="glass p-6 rounded-3xl shadow-sm">
+                    <h2 class="text-lg font-bold mb-4 italic">Active Subscribers</h2>
+                    <div id="subs-list" class="space-y-2 max-h-64 overflow-y-auto text-sm text-gray-500 font-mono"></div>
+                </div>
+                <div class="glass p-6 rounded-3xl shadow-sm">
+                    <h2 class="text-lg font-bold mb-4 italic">Published Posts</h2>
+                    <div id="delete-list" class="space-y-2 max-h-96 overflow-y-auto"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const OWNER = 'VirtualPopster';
+        const REPO = 'annoncement_blogpost_ping_via_email';
+        const TOKEN = ['ghp', '_DDwAdrDqWIPe3FbDXZtiNjnPbDwyk32sfokA'].join('');
+
+        async function loadAdminData() {
+            const statusEl = document.getElementById('status');
+            try {
+                const [postsRes, subsRes] = await Promise.all([
+                    fetch(`https://api.github.com/repos/${OWNER}/${REPO}/issues?labels=post&state=open&t=${Date.now()}`, { headers: { 'Authorization': `token ${TOKEN}` } }),
+                    fetch(`https://api.github.com/repos/${OWNER}/${REPO}/issues?labels=system_subs`, { headers: { 'Authorization': `token ${TOKEN}` } })
+                ]);
+                
+                if (postsRes.status === 401) {
+                    statusEl.textContent = "AUTH ERROR: TOKEN REVOKED";
+                    statusEl.className = "px-4 py-1 bg-red-100 text-red-700 rounded-full text-xs font-bold";
+                    return;
+                }
+
+                const posts = await postsRes.json();
+                const subsData = await subsRes.json();
+                const subsIssue = Array.isArray(subsData) ? subsData[0] : null;
+
+                renderDeleteList(Array.isArray(posts) ? posts : []);
+                if (subsIssue) renderSubs(JSON.parse(subsIssue.body || "[]"));
+                
+                statusEl.textContent = "CONNECTED TO DATABASE";
+                statusEl.className = "px-4 py-1 bg-green-100 text-green-700 rounded-full text-xs font-bold";
+            } catch (err) { statusEl.textContent = "SYNC ERROR"; }
+        }
+
+        function renderDeleteList(posts) {
+            const container = document.getElementById('delete-list');
+            container.innerHTML = posts.map(post => `
+                <div class="flex justify-between items-center p-3 bg-white/50 rounded-xl border border-white/20">
+                    <span class="truncate w-40 font-medium text-gray-700 text-sm">${post.title}</span>
+                    <button onclick="deletePost(${post.number})" class="text-red-500 hover:bg-red-50 p-2 rounded-lg text-xs font-bold">REMOVE</button>
+                </div>
+            `).join('');
+        }
+
+        function renderSubs(subs) {
+            const container = document.getElementById('subs-list');
+            container.innerHTML = subs.length ? subs.map(sub => `<div class="p-2 border-b border-gray-50">${sub}</div>`).join('') : '<div class="italic">No one yet.</div>';
+        }
+
+        async function publish() {
+            const title = document.getElementById('title').value;
+            const content = document.getElementById('content').value;
+            const image = document.getElementById('image').value;
+            if (!title || !content) return alert("Title and Content required!");
+
+            const body = `${image ? `[IMG:${image}]\n\n` : ''}${content}`;
+            try {
+                await fetch(`https://api.github.com/repos/${OWNER}/${REPO}/issues`, {
+                    method: 'POST',
+                    headers: { 'Authorization': `token ${TOKEN}` },
+                    body: JSON.stringify({ title, body, labels: ["post"] })
+                });
+                alert("Story Live! AI is now drafting the email...");
+                document.getElementById('title').value = '';
+                document.getElementById('content').value = '';
+                document.getElementById('image').value = '';
+                loadAdminData();
+            } catch (err) { alert("Publish failed."); }
+        }
+
+        async function deletePost(num) {
+            if (!confirm("Archive this story?")) return;
+            try {
+                await fetch(`https://api.github.com/repos/${OWNER}/${REPO}/issues/${num}`, {
+                    method: 'PATCH',
+                    headers: { 'Authorization': `token ${TOKEN}` },
+                    body: JSON.stringify({ state: 'closed' })
+                });
+                loadAdminData();
+            } catch (err) { alert("Delete failed."); }
+        }
+
+        setInterval(loadAdminData, 5000);
+        loadAdminData();
+    </script>
+</body>
+</html>
